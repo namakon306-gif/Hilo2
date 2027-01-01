@@ -1,0 +1,431 @@
+# Hilo1
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dual Acoustic Dice Scanner Pro (Long Vibrate)</title>
+  <style>
+    body {
+      font-family: sans-serif;
+      background-color: #0b132b;
+      color: #ffffff;
+      text-align: center;
+      margin: 0;
+      padding: 20px;
+    }
+    h2 { color: #5bc0be; margin-bottom: 5px; }
+    p.sub { color: #8d99ae; font-size: 13px; margin-top: 0; }
+    canvas {
+      width: 100%;
+      max-width: 400px;
+      height: 130px;
+      background-color: #1c2541;
+      border: 1px solid #3a506b;
+      border-radius: 10px;
+      margin: 12px auto;
+      display: block;
+    }
+    .control-box {
+      max-width: 380px;
+      margin: 10px auto;
+      padding: 10px 14px;
+      background-color: #151e36;
+      border: 1px solid #2b3a67;
+      border-radius: 8px;
+      font-size: 13px;
+      color: #a8dadc;
+    }
+    .control-box label {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 6px;
+      font-weight: bold;
+    }
+    .control-box input[type="range"] {
+      width: 100%;
+      accent-color: #ef476f;
+      cursor: pointer;
+    }
+    .status-box {
+      padding: 12px;
+      margin: 10px auto;
+      max-width: 380px;
+      border-radius: 8px;
+      background-color: #1c2541;
+      font-size: 15px;
+      font-weight: bold;
+      color: #6fffe9;
+      transition: all 0.2s ease;
+    }
+    .telemetry {
+      display: flex;
+      justify-content: space-around;
+      max-width: 380px;
+      margin: 10px auto;
+      padding: 8px;
+      background-color: #151e36;
+      border-radius: 8px;
+      font-size: 12px;
+      color: #8d99ae;
+    }
+    .telemetry span strong {
+      display: block;
+      font-size: 15px;
+      color: #5bc0be;
+      margin-top: 2px;
+    }
+    .dice-container {
+      display: flex;
+      justify-content: center;
+      gap: 20px;
+      margin: 22px 0 15px;
+    }
+    .dice {
+      width: 95px;
+      height: 95px;
+      background-color: #ffffff;
+      color: #0b132b;
+      font-size: 48px;
+      font-weight: bold;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 18px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
+      transition: transform 0.1s ease, background-color 0.2s ease;
+    }
+    .dice.rolling {
+      background-color: #e0fbfc;
+      color: #1c2541;
+    }
+    .result-text {
+      font-size: 22px;
+      font-weight: bold;
+      color: #ffd166;
+      margin-bottom: 6px;
+    }
+    .vibe-badge {
+      font-size: 13px;
+      color: #a8dadc;
+      margin-bottom: 20px;
+      min-height: 18px;
+    }
+    button {
+      background-color: #5bc0be;
+      color: #0b132b;
+      border: none;
+      padding: 14px 32px;
+      font-size: 16px;
+      font-weight: bold;
+      border-radius: 25px;
+      cursor: pointer;
+    }
+    button:disabled {
+      background-color: #3a506b;
+      color: #8d99ae;
+    }
+  </style>
+</head>
+<body>
+
+  <h2>DUAL DICE SCANNER PRO</h2>
+  <p class="sub">ตัดเสียงรบกวนรอบข้าง & ระบบสั่นยาวแจ้งเตือน สูง / ต่ำ / 11</p>
+
+  <canvas id="visualizer" width="400" height="130"></canvas>
+
+  <div class="control-box">
+    <label>
+      <span>เกณฑ์ตัดเสียงรบกวน (Noise Gate):</span>
+      <span id="threshVal">25</span>
+    </label>
+    <input type="range" id="threshSlider" min="10" max="80" value="25">
+  </div>
+  
+  <div class="status-box" id="status">กดปุ่มด้านล่างเพื่อเปิดไมโครโฟน</div>
+
+  <div class="telemetry">
+    <span>แรงสั่นสะเทือน (Peak)<strong id="peakVal">0</strong></span>
+    <span>จังหวะกระทบ (Hits)<strong id="hitVal">0</strong></span>
+    <span>เวลาเขย่า (Sec)<strong id="durVal">0.0s</strong></span>
+  </div>
+
+  <div class="dice-container">
+    <div class="dice" id="dice1">-</div>
+    <div class="dice" id="dice2">-</div>
+  </div>
+  <div class="result-text" id="resultText">ผลลัพธ์: -</div>
+  <div class="vibe-badge" id="vibeStatus"></div>
+
+  <button id="startBtn">เริ่มจับเสียง (โหมดตัดเสียงรบกวน)</button>
+
+  <script>
+    const startBtn = document.getElementById('startBtn');
+    const statusText = document.getElementById('status');
+    const canvas = document.getElementById('visualizer');
+    const ctx = canvas.getContext('2d');
+    const diceEls = [document.getElementById('dice1'), document.getElementById('dice2')];
+    const resultText = document.getElementById('resultText');
+    const vibeStatusEl = document.getElementById('vibeStatus');
+    const threshSlider = document.getElementById('threshSlider');
+    const threshValEl = document.getElementById('threshVal');
+    
+    const peakValEl = document.getElementById('peakVal');
+    const hitValEl = document.getElementById('hitVal');
+    const durValEl = document.getElementById('durVal');
+
+    let audioCtx, analyser, dataArray, bufferLength;
+    let isShaking = false;
+    let silenceTimer = null;
+    let statusResetTimer = null;
+
+    let shakeThreshold = parseInt(threshSlider.value, 10);
+    const MIN_SHAKE_MS = 350;
+    let shakeStartTime = 0;
+    let peakAmplitude = 0;
+    let totalEnergy = 0;
+    let impactCount = 0;
+    let lastImpactTime = 0;
+    let lastRollFrameTime = 0;
+    let isSlamDetected = false;
+
+    threshSlider.addEventListener('input', (e) => {
+      shakeThreshold = parseInt(e.target.value, 10);
+      threshValEl.textContent = shakeThreshold;
+    });
+
+    function triggerPhoneVibration(pattern) {
+      if ('vibrate' in navigator) {
+        navigator.vibrate(0); // ล้างคำสั่งสั่นเก่าที่อาจค้างอยู่
+        navigator.vibrate(pattern);
+      }
+    }
+
+    startBtn.addEventListener('click', async () => {
+      try {
+        triggerPhoneVibration(150);
+
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: false
+          }
+        });
+
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const source = audioCtx.createMediaStreamSource(stream);
+
+        const highpass = audioCtx.createBiquadFilter();
+        highpass.type = 'highpass';
+        highpass.frequency.value = 1200;
+        highpass.Q.value = 1.2;
+
+        const lowpass = audioCtx.createBiquadFilter();
+        lowpass.type = 'lowpass';
+        lowpass.frequency.value = 7500;
+        lowpass.Q.value = 1.0;
+
+        const gainNode = audioCtx.createGain();
+        gainNode.gain.value = 2.2;
+        
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.2;
+        bufferLength = analyser.frequencyBinCount;
+        dataArray = new Uint8Array(bufferLength);
+        
+        source.connect(highpass);
+        highpass.connect(lowpass);
+        lowpass.connect(gainNode);
+        gainNode.connect(analyser);
+        
+        startBtn.disabled = true;
+        startBtn.textContent = "ระบบตัดเสียงรบกวนกำลังทำงาน";
+        setReadyState();
+        
+        drawAndAnalyze();
+      } catch (err) {
+        statusText.textContent = "ไม่สามารถเข้าถึงไมโครโฟนได้ (ต้องรันผ่าน HTTPS)";
+      }
+    });
+
+    function setReadyState() {
+      statusText.textContent = "พร้อมรับเสียงเขย่ารอบใหม่ (กรองเสียงรบกวนแล้ว)";
+      statusText.style.color = "#6fffe9";
+    }
+
+    function seededRandom(seed) {
+      let x = Math.sin(seed) * 10000;
+      return x - Math.floor(x);
+    }
+
+    function drawAndAnalyze() {
+      requestAnimationFrame(drawAndAnalyze);
+      analyser.getByteTimeDomainData(dataArray);
+
+      ctx.fillStyle = '#1c2541';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const centerY = canvas.height / 2;
+      const threshOffset = (shakeThreshold / 128) * centerY;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(239, 71, 111, 0.5)';
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, centerY - threshOffset);
+      ctx.lineTo(canvas.width, centerY - threshOffset);
+      ctx.moveTo(0, centerY + threshOffset);
+      ctx.lineTo(canvas.width, centerY + threshOffset);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = isSlamDetected ? '#ef476f' : (isShaking ? '#ffd166' : '#6fffe9');
+      ctx.beginPath();
+
+      let sliceWidth = canvas.width / bufferLength;
+      let x = 0;
+      let maxAmplitude = 0;
+
+      for (let i = 0; i < bufferLength; i++) {
+        let rawAmp = dataArray[i] - 128;
+        let absAmp = Math.abs(rawAmp);
+
+        if (absAmp < 5) {
+          rawAmp = 0;
+          absAmp = 0;
+        }
+
+        if (absAmp > maxAmplitude) maxAmplitude = absAmp;
+
+        let y = centerY + (rawAmp / 128.0) * centerY;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+        x += sliceWidth;
+      }
+      ctx.lineTo(canvas.width, centerY);
+      ctx.stroke();
+
+      const now = performance.now();
+
+      if (maxAmplitude > shakeThreshold && !isSlamDetected) {
+        clearTimeout(statusResetTimer);
+
+        if (!isShaking) {
+          isShaking = true;
+          shakeStartTime = now;
+          peakAmplitude = 0;
+          totalEnergy = 0;
+          impactCount = 0;
+          
+          statusText.textContent = "กำลังจับจังหวะเขย่า...";
+          statusText.style.color = "#ffd166";
+          resultText.textContent = "กำลังวิเคราะห์คลื่นเสียง...";
+          vibeStatusEl.textContent = "";
+          diceEls.forEach(el => el.classList.add('rolling'));
+        }
+
+        const currentDuration = now - shakeStartTime;
+
+        totalEnergy += maxAmplitude;
+        if (maxAmplitude > peakAmplitude) peakAmplitude = maxAmplitude;
+        
+        if (now - lastImpactTime > 45) { 
+          impactCount++;
+          lastImpactTime = now;
+        }
+
+        peakValEl.textContent = Math.round(peakAmplitude);
+        hitValEl.textContent = impactCount;
+        durValEl.textContent = (currentDuration / 1000).toFixed(1) + "s";
+
+        const rollSpeed = Math.max(40, 150 - maxAmplitude);
+        if (now - lastRollFrameTime > rollSpeed) {
+          diceEls.forEach(el => {
+            el.textContent = Math.floor(Math.random() * 6) + 1;
+            el.style.transform = `rotate(${(Math.random() - 0.5) * 18}deg) scale(1.05)`;
+          });
+          lastRollFrameTime = now;
+        }
+
+        if (currentDuration > 600 && maxAmplitude > Math.max(85, shakeThreshold * 2.2) && maxAmplitude >= peakAmplitude * 0.95) {
+          isSlamDetected = true;
+          statusText.textContent = "ตรวจพบจังหวะวางถ้วย! ล็อกผลทันที...";
+          statusText.style.color = "#ef476f";
+          clearTimeout(silenceTimer);
+          
+          setTimeout(() => {
+            finalizeRoll(currentDuration);
+          }, 300);
+          return;
+        }
+
+        clearTimeout(silenceTimer);
+        silenceTimer = setTimeout(() => {
+          finalizeRoll(performance.now() - shakeStartTime);
+        }, 1000);
+      }
+    }
+
+    function finalizeRoll(durationMs) {
+      isShaking = false;
+      isSlamDetected = false;
+      diceEls.forEach(el => {
+        el.classList.remove('rolling');
+        el.style.transform = 'rotate(0deg) scale(1)';
+      });
+
+      if (durationMs < MIN_SHAKE_MS || impactCount < 3) {
+        statusText.textContent = "ตัดเสียงรบกวนสั้นๆ ออกแล้ว - พร้อมรับเสียงใหม่";
+        statusText.style.color = "#8d99ae";
+        diceEls.forEach(el => el.textContent = "-");
+        resultText.textContent = "ผลลัพธ์: -";
+        vibeStatusEl.textContent = "";
+        statusResetTimer = setTimeout(setReadyState, 1500);
+        return;
+      }
+
+      const baseSeed = (totalEnergy * 2.3) + (peakAmplitude * 17) + (impactCount * 43) + durationMs;
+      const d1 = Math.floor(seededRandom(baseSeed + 11) * 6) + 1;
+      const d2 = Math.floor(seededRandom(baseSeed + 53) * 6) + 1;
+      const d3 = Math.floor(seededRandom(baseSeed + 97) * 6) + 1;
+      const sum = d1 + d2 + d3;
+
+      diceEls[0].textContent = d1;
+      diceEls[1].textContent = d2;
+
+      // สั่งสั่นแบบลากยาวชัดเจนขึ้น
+      if (sum === 11) {
+        // เท่ากับ 11 แต้ม -> สั่นยาว 3 ครั้ง (ครั้งละ 0.8 วินาที พัก 0.25 วินาที)
+        triggerPhoneVibration([800, 250, 800, 250, 800]);
+        resultText.textContent = "ผลลัพธ์: 11 ไฮโล";
+        resultText.style.color = "#ffd166";
+        vibeStatusEl.textContent = "📳 สั่นยาว 3 ครั้งต่อเนื่อง (ออก 11 แต้ม)";
+      } else if (sum > 11) {
+        // มากกว่า 11 แต้ม -> สั่นยาว 2 ครั้ง (ครั้งละ 0.85 วินาที พัก 0.3 วินาที)
+        triggerPhoneVibration([850, 300, 850]);
+        resultText.textContent = "ผลลัพธ์: สูง (High)";
+        resultText.style.color = "#ef476f";
+        vibeStatusEl.textContent = "📳 สั่นยาว 2 ครั้งต่อเนื่อง (แต้ม > 11)";
+      } else {
+        // ต่ำกว่า 11 แต้ม -> สั่นยาว 1 ครั้ง (1.0 วินาทีเต็ม)
+        triggerPhoneVibration([1000]);
+        resultText.textContent = "ผลลัพธ์: ต่ำ (Low)";
+        resultText.style.color = "#06d6a0";
+        vibeStatusEl.textContent = "📳 สั่นยาว 1 ครั้ง (แต้ม < 11)";
+      }
+
+      statusText.textContent = "สรุปผลเรียบร้อย! (พร้อมจับเสียงรอบถัดไป)";
+      statusText.style.color = "#06d6a0";
+
+      statusResetTimer = setTimeout(() => {
+        if (!isShaking) {
+          setReadyState();
+        }
+      }, 3200); // รอให้สั่นครบ 3 ครั้ง (ประมาณ 2.9 วิ) ก่อนรีเซ็ตสถานะพร้อมรับรอบถัดไป
+    }
+  </script>
+</body>
+</html>
